@@ -10,6 +10,7 @@ const store = (() => {
   let d = null; try { d = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
   d = d || {};
   d.settings = Object.assign({ accent: '#E2412B', rest: 90, rientro: true, sgarri: DEF_SGARRI.slice() }, d.settings || {});
+  if (d.settings.injury === undefined) d.settings.injury = true;
   d.history = d.history || []; d.last = d.last || {}; d.paused = d.paused || {}; d.sgarriLog = d.sgarriLog || [];
   return d;
 })();
@@ -139,7 +140,13 @@ const PACKS = [
   ['deboli', 'Punti deboli', 'Insiste sulle zone indietro'], ['alta', 'Parte alta', '70% sopra · 30% gambe e core'], ['bassa', 'Parte bassa', '70% sotto · 30% busto']
 ];
 const CARDS_BY_ENERGY = { 1: 5, 2: 5, 3: 6, 4: 7, 5: 8 };
-function available() { const t = now(); return DG.EX.filter((e) => !(store.paused[e.id] > t) && e.area !== 'cardio'); }
+function hasEq(e) { const q = store.settings.equip || {}; return (e.need || []).every((k) => q[k] !== undefined ? q[k] : (DG.EQUIP.find((x) => x[0] === k) || [0, 0, 0])[2]); }
+const injured = () => !!store.settings.injury;
+function available() {
+  const t = now(); let L = DG.EX.filter((e) => !(store.paused[e.id] > t) && e.area !== 'cardio' && hasEq(e));
+  if (injured()) L = L.filter((e) => e.area !== 'bassa' && DG.SIT[e.id]).map((e) => typeof DG.SIT[e.id] === 'string' ? Object.assign({}, e, { n: DG.SIT[e.id], tip: 'da seduto con la schiena appoggiata, piedi a terra senza spingere. ' + e.tip }) : e);
+  return L;
+}
 function primary(e) { let b = null, m = -1; for (const z in e.z) if (e.z[z] > m) { m = e.z[z]; b = z; } return b; }
 // Regole fisse del mazzo (allenamento sano ed equilibrato):
 // R1 prima i multiarticolari, poi l'isolamento, il core per ultimo
@@ -152,11 +159,12 @@ function primary(e) { let b = null, m = -1; for (const z in e.z) if (e.z[z] > m)
 // R8 un solo isolamento per distretto piccolo; un solo esercizio di core
 const PUSHP = ['hpush', 'vpush', 'fly', 'ext', 'delt'], PULLP = ['hpull', 'vpull', 'rear', 'flex', 'trap'];
 const LOWQ = ['knee', 'lunge', 'quad'], LOWP = ['hinge', 'glute', 'ham'];
-const SMALL = ['flex', 'ext', 'delt', 'rear', 'trap', 'quad', 'ham', 'calf', 'fly', 'glute'];
+const SMALL = ['flex', 'ext', 'delt', 'rear', 'trap', 'quad', 'ham', 'calf', 'fly', 'glute', 'abd', 'add'];
 const TEMPL = {
   full: ['knee|lunge', 'hpull|vpull', 'hpush|vpush', 'hinge|glute', 'core', 'X', 'X', 'X'],
   alta: ['hpush|vpush', 'hpull|vpull', 'BAL', 'LOW', 'core', 'delt|rear|fly', 'flex|ext', 'LOW'],
   bassa: ['knee', 'hinge|glute', 'LOW', 'BAL', 'core', 'LOW', 'BAL', 'calf'],
+  soloalto: ['hpush', 'hpull|vpull', 'vpush', 'BAL', 'delt|rear|fly', 'flex|ext', 'core', 'BAL'],
   deboli: ['X', 'X', 'X', 'X', 'X', 'X', 'X', 'X'], sorpresa: ['X', 'X', 'X', 'X', 'X', 'X', 'X', 'X']
 };
 function canAdd(deck, e, ctx) {
@@ -167,6 +175,7 @@ function canAdd(deck, e, ctx) {
   if (e.pt === 'back' && deck.some((d) => d.spine || d.pt === 'back')) return false;
   if (SMALL.includes(e.pt) && deck.some((d) => d.pt === e.pt)) return false;
   if (e.pt === 'core' && deck.some((d) => d.pt === 'core')) return false;
+  if (!ctx.focus.includes(primary(e)) && deck.filter((d) => d.pt === e.pt).length >= (['hpush', 'hpull'].includes(e.pt) ? 2 : 1)) return false;
   if (!ctx.focus.includes(p) && (ctx.rec[p] || 0) >= .55) return false;
   return true;
 }
@@ -195,7 +204,8 @@ function buildDeck(pack, energy, focus) {
   const pushes = () => deck.filter((d) => PUSHP.includes(d.pt)).length, pulls = () => deck.filter((d) => PULLP.includes(d.pt)).length;
   let slots;
   if (pack === 'scelti' && focus.length) { const k = Math.max(2, Math.round(n * .7)); slots = Array.from({ length: n }, (_, i) => i < k ? 'F:' + focus[i % focus.length] : 'X'); }
-  else slots = TEMPL[pack].slice(0, n);
+  else slots = (injured() ? TEMPL.soloalto : TEMPL[pack]).slice(0, n);
+  if (injured()) focus = focus.filter((z) => !['quadricipiti', 'femorali', 'glutei', 'adduttori', 'polpacci', 'tibiali'].includes(z));
   for (const sl of slots) {
     let e;
     if (sl.startsWith('F:')) e = pick('X', sl.slice(2)) || pick('X');
@@ -228,6 +238,7 @@ function buildDeck(pack, energy, focus) {
   const up = deck.filter((d) => d.area === 'alta').length, lo = deck.filter((d) => d.area === 'bassa').length;
   const wu = up >= lo * 2 ? DG.WUP.alta : lo >= up * 2 ? DG.WUP.bassa : DG.WUP.full;
   const walk = Object.assign({}, DG.WALK, { km: store.settings.walkKm || .5 }), run = Object.assign({}, DG.RUN, { km: store.settings.runKm || .5 });
+  if (injured()) return [DG.WUP.alta, ...deck.map(withSets), DG.COOL_UP];
   return [walk, run, wu, ...deck.map(withSets), DG.COOL];
 }
 const PRE_N = 3; 
@@ -294,18 +305,19 @@ function vHome() {
 function vSetup() {
   const F = S.focus || [];
   const list = F.length ? [['scelti', 'Muscoli scelti', F.map((z) => DG.ZN[z][0]).join(', ')], ...PACKS] : PACKS;
-  const packs = list.map(([id, n, d], i) => `<button class="pack ${S.pack === id ? 'on' : ''}" data-act="pack" data-p="${id}" style="${i === 0 ? 'grid-column:1/-1' : ''}"><b>${n}</b><span>${d}</span></button>`).join('');
+  const INJ = injured();
+  const packs = (INJ ? [['full', 'Solo parte alta', 'Da seduto o sdraiato, niente gambe'], ['deboli', 'Punti deboli · alta', 'Zone della parte alta più indietro'], ['sorpresa', 'Sorpresa · alta', 'Un po’ di tutto, solo busto e braccia']] : list).map(([id, n, d], i) => `<button class="pack ${S.pack === id ? 'on' : ''}" data-act="pack" data-p="${id}" style="${i === 0 ? 'grid-column:1/-1' : ''}"><b>${n}</b><span>${d}</span></button>`).join('');
   const en = [1, 2, 3, 4, 5].map((k) => `<button data-act="energy" data-e="${k}" aria-label="Energia ${k}" style="height:${16 + k * 8}px;background:${k <= S.energy ? 'var(--acc)' : 'var(--soft)'}"></button>`).join('');
   const lab = ['', 'molto scarico', 'scarico', 'normale', 'carico', 'molto carico'][S.energy];
   const n = CARDS_BY_ENERGY[S.energy];
   if (S.pack === 'scelti' && !F.length) S.pack = 'full';
   return `<div class="view">
     <div class="top"><button class="icon" data-act="go" data-v="home" aria-label="Indietro">${IC.back}</button><h1 class="h1" style="flex:1">Scegli il mazzo</h1></div>
-    <div class="scroll"><div class="packs">${packs}</div>
+    <div class="scroll">${INJ ? '<div style="margin:0 18px 10px;background:#FFF1EE;border-radius:16px;padding:10px 14px;font-size:13px;color:#8A2A1C"><b>Gamba a riposo:</b> solo parte alta, da seduto o sdraiato, senza camminata e corsa. Si toglie in Impostazioni.</div>' : ''}<div class="packs">${packs}</div>
     <div style="padding:16px 18px 8px;font-size:13px;font-weight:700;color:var(--mut)">Energia di oggi</div>
     <div class="energy">${en}</div>
     <div style="display:flex;justify-content:space-between;padding:6px 18px;font-size:12px" class="mut"><span>scarico</span><b style="color:var(--ink)">${lab}</b><span>carico</span></div>
-    <div style="margin:10px 18px;background:var(--card);border-radius:18px;padding:14px 16px;box-shadow:0 1px 0 var(--line)"><b class="dis" style="font-size:20px">${n} carte</b> <span class="mut small">+ camminata, corsa e riscaldamento · ≈ ${n * 7 + 18} min</span></div></div>
+    <div style="margin:10px 18px;background:var(--card);border-radius:18px;padding:14px 16px;box-shadow:0 1px 0 var(--line)"><b class="dis" style="font-size:20px">${n} carte</b> <span class="mut small">${INJ ? '+ riscaldamento braccia · ≈ ' + (n * 7 + 8) : '+ camminata, corsa e riscaldamento · ≈ ' + (n * 7 + 18)} min</span></div></div>
     <div style="padding:10px 18px calc(18px + env(safe-area-inset-bottom))"><button class="big" data-act="start">Mescola e inizia</button></div></div>`;
 }
 function vShuffle() {
@@ -316,7 +328,7 @@ function curCard() { const s = S.session; return s.deck[s.i]; }
 function vCard() {
   const s = S.session, c = curCard();
   const main = s.deck.length - 2; const ci = s.i;
-  const prog = s.deck.slice(PRE_N, -1).map((_, k) => { const idx = k + PRE_N; const w = idx < ci ? 100 : idx === ci ? Math.round(s.si / c.sets * 100) : 0; return `<div style="flex:1;height:6px;border-radius:99px;background:var(--line);overflow:hidden"><div style="height:100%;width:${ci === s.deck.length - 1 ? 100 : w}%;background:var(--acc);border-radius:99px;transition:width .5s"></div></div>`; }).join('');
+  const PN = s.pre || PRE_N; const prog = s.deck.slice(PN, -1).map((_, k) => { const idx = k + PN; const w = idx < ci ? 100 : idx === ci ? Math.round(s.si / c.sets * 100) : 0; return `<div style="flex:1;height:6px;border-radius:99px;background:var(--line);overflow:hidden"><div style="height:100%;width:${ci === s.deck.length - 1 ? 100 : w}%;background:var(--acc);border-radius:99px;transition:width .5s"></div></div>`; }).join('');
   const lift = !['t', 'd', 'w'].includes(c.type);
   const sg = lift ? (s.input[c.id] || suggest(c)) : null; const bw = lift && !c.step;
   const dots = Array.from({ length: c.sets }, (_, k) => `<span class="${k < s.si ? 'done' : k === s.si ? 'cur' : ''}"></span>`).join('');
@@ -341,7 +353,7 @@ function vCard() {
     <div class="deckwrap"><div class="under"></div>
       <div class="card ${s.dealt !== s.i ? 'deal' : ''}" id="card">
         <div class="animbox"><svg data-anim="${c.pose}" data-accent="${store.settings.accent}" viewBox="0 0 200 150" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Animazione: ${esc(c.n)}"></svg>
-          <span class="chip lv" style="background:rgba(255,255,255,.9)"><i style="width:8px;height:8px;border-radius:50%;background:${lvl[1]};display:inline-block"></i>${isWarm ? (c.area === 'pre' ? 'Riscaldamento ' + (s.i + 1) + '/3' : 'Fine') : lvl[0]}</span><span class="skiphint" id="skiphint">← SALTA</span></div>
+          <span class="chip lv" style="background:rgba(255,255,255,.9)"><i style="width:8px;height:8px;border-radius:50%;background:${lvl[1]};display:inline-block"></i>${isWarm ? (c.area === 'pre' ? 'Riscaldamento ' + (s.i + 1) + '/' + (s.pre || PRE_N) : 'Fine') : lvl[0]}</span><span class="skiphint" id="skiphint">← SALTA</span></div>
         <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:10px"><div><div class="dis" style="font-size:24px;line-height:1.05;letter-spacing:-.4px">${esc(c.n)}</div><div class="small mut" style="margin-top:3px">${muscles ? esc(muscles) + ' · ' : ''}${esc(c.eq)}</div></div>
           <button data-act="info" aria-label="Come si fa" style="flex:none;width:44px;height:44px;border-radius:14px;background:${S.info ? 'var(--ink)' : 'var(--bg)'};color:${S.info ? '#fff' : 'var(--ink)'};font-family:Nunito;font-weight:900;font-size:18px">?</button></div>
         ${S.info ? `<div style="background:var(--bg);border-radius:16px;padding:10px 12px;font-size:13px;line-height:1.45"><div><b>Corretta esecuzione:</b> ${esc(c.tip)}</div><div style="margin-top:4px"><b>Senti:</b> ${esc(c.feel)}</div></div>` : ''}
@@ -413,6 +425,8 @@ function vSettings() {
   return `<div class="sheet-bg" data-act="closesheet"><div class="sheet" data-stop="1"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><h2 class="h1" style="font-size:22px">Impostazioni</h2><button class="icon" data-act="closesheet" aria-label="Chiudi">${IC.x}</button></div>
   <div class="field"><b>Colore</b><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">${sw}</div></div>
   <div class="field"><b>Recupero</b><div style="display:flex;gap:8px;margin-top:10px">${rests}</div></div>
+  <div class="field"><label style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span><b>Gamba infortunata</b><br><span class="small mut">solo parte alta, da seduto o sdraiato, niente camminata e corsa</span></span><input type="checkbox" data-act="injury" ${st.injury ? 'checked' : ''} style="width:26px;height:26px;accent-color:var(--acc)"></label></div>
+  <div class="field"><b>Attrezzatura della palestra</b><div class="small mut" style="margin-bottom:8px">il mazzo usa solo quello che è acceso</div><div style="display:flex;flex-wrap:wrap;gap:6px">${DG.EQUIP.map(([k, n, def]) => { const on = (st.equip || {})[k] !== undefined ? st.equip[k] : !!def; return `<button data-act="equip" data-k="${k}" class="chip" style="min-height:36px;${on ? 'background:var(--ink);color:#fff' : 'background:var(--card);color:var(--mut)'}">${esc(n)}</button>`; }).join('')}</div></div>
   <div class="field"><label style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span><b>Modalità rientro</b><br><span class="small mut">prime 4 settimane: meno serie e obiettivi più bassi</span></span><input type="checkbox" data-act="rientro" ${st.rientro ? 'checked' : ''} style="width:26px;height:26px;accent-color:var(--acc)"></label></div>
   <div class="field"><b>Sgarri</b><div class="small mut">uno a sorpresa ogni 5 allenamenti</div><div style="margin-top:6px">${sg}</div><form data-form="sg" style="display:flex;gap:8px;margin-top:10px"><input name="t" maxlength="60" placeholder="Nuovo sgarro" style="flex:1;min-height:46px;border-radius:12px;border:1px solid var(--line);padding:0 12px;font-size:16px;background:var(--bg)"><button class="ghost" style="background:var(--ink);color:#fff">Aggiungi</button></form></div>
   <div class="field"><b>Foto della settimana</b><div class="small mut" style="margin-bottom:10px">sfondo del percorso, vale fino a domenica</div><div style="display:flex;gap:8px"><label class="ghost" style="display:flex;align-items:center;cursor:pointer">Scegli foto<input type="file" accept="image/*" data-act="photo" style="display:none"></label>${photoNow() ? '<button class="ghost" data-act="nophoto">Rimuovi</button>' : ''}</div>
@@ -464,7 +478,7 @@ function render() {
 function startSession() {
   audioOn();
   const deck = buildDeck(S.pack, S.energy, S.pack === 'scelti' ? S.focus : []);
-  S.session = { pack: S.pack, energy: S.energy, start: now(), deck, i: 0, si: 0, phase: 'work', logs: {}, zones: {}, input: {}, restLeft: 0, restTotal: 0, timerStart: now(), dealt: -1 };
+  S.session = { pre: injured() ? 1 : PRE_N, pack: S.pack, energy: S.energy, start: now(), deck, i: 0, si: 0, phase: 'work', logs: {}, zones: {}, input: {}, restLeft: 0, restTotal: 0, timerStart: now(), dealt: -1 };
   S.info = false; S.sel = null; S.bodyDeg = 0;
   persistLive(); go('shuffle');
   setTimeout(() => { if (S.view === 'shuffle') go('card'); }, 1850);
@@ -618,6 +632,7 @@ $app.addEventListener('click', (e) => {
   else if (a === 'closesheet') { S.sheet = null; render(); }
   else if (a === 'selz') { S.sel = t.dataset.z; const bh = document.getElementById('bodyHome'); render(); const nb = document.getElementById('bodyHome'); if (nb && nb.flipTo) nb.flipTo(DG.BACKZ.includes(S.sel) && !['trapezio', 'polpacci'].includes(S.sel)); }
   else if (a === 'pack') { S.pack = t.dataset.p; render(); }
+  else if (a === 'equip') { const k = t.dataset.k, q = store.settings.equip = store.settings.equip || {}; const def = (DG.EQUIP.find((x) => x[0] === k) || [0, 0, 0])[2]; q[k] = !(q[k] !== undefined ? q[k] : !!def); save(); render(); }
   else if (a === 'legend') { S.legend = !S.legend; render(); }
   else if (a === 'focus') { const z = t.dataset.z; S.focus = S.focus || []; S.focus = S.focus.includes(z) ? S.focus.filter((x) => x !== z) : [...S.focus, z]; S.sel = z; render(); }
   else if (a === 'focusgo') { S.pack = 'scelti'; S.legend = false; go('setup'); }
@@ -655,6 +670,7 @@ $app.addEventListener('click', (e) => {
 $app.addEventListener('change', (e) => {
   const t = e.target;
   if (t.dataset.act === 'rientro') { store.settings.rientro = t.checked; save(); }
+  else if (t.dataset.act === 'injury') { store.settings.injury = t.checked; save(); render(); }
   else if (t.dataset.act === 'photo' && t.files && t.files[0]) {
     const fr = new FileReader(); fr.onload = () => { const im = new Image(); im.onload = () => { const k = Math.min(1, 1600 / Math.max(im.width, im.height)); const c = document.createElement('canvas'); c.width = im.width * k; c.height = im.height * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); store.photo = c.toDataURL('image/jpeg', .85); store.photoWeek = weekStart(now()); save(); toastMsg('Foto salvata'); render(); }; im.src = fr.result; }; fr.readAsDataURL(t.files[0]);
   }

@@ -52,6 +52,11 @@
         const off = -((t * 60) % 16);
         s += `<g transform="rotate(-5 100 133)"><rect x="34" y="129" width="136" height="9" rx="4.5" fill="${EQL}"/><line x1="40" y1="133.5" x2="164" y2="133.5" stroke="${EQ}" stroke-width="2" stroke-dasharray="7 9" stroke-dashoffset="${f(off)}"/>${line([164, 129], [150, 58], EQ, 5)}${line([150, 58], [128, 62], EQ, 4)}</g>`;
       }
+      else if (e === 'kb') s += circ(add(j.W, [0, 5]), 6, EQ) + `<path d="M${f(j.W[0] - 4)} ${f(j.W[1] + 1)} Q${f(j.W[0])} ${f(j.W[1] - 6)} ${f(j.W[0] + 4)} ${f(j.W[1] + 1)}" fill="none" stroke="${EQ}" stroke-width="2"/>`;
+      else if (e === 'pullbar') s += line([60, 28], [140, 28], EQ, 5) + line([62, 28], [62, 140], EQL, 4) + line([138, 28], [138, 140], EQL, 4);
+      else if (e === 'cableHi') s += line(j.W, [160, 8], EQ, 1.6) + circ([160, 8], 5, EQL) + line([160, 8], [160, 140], EQL, 3);
+      else if (e === 'strap') s += line(j.W, [178, 4], EQ, 2.2) + circ([178, 4], 3, EQ);
+      else if (e === 'hipdb') s += `<rect x="${f(j.H[0] - 7)}" y="${f(j.H[1] - 10)}" width="14" height="7" rx="2.5" fill="${EQ}"/>`;
       else if (e === 'cableX') s += line([18, 8], j.WL, EQ, 1.4) + line([182, 8], j.WR, EQ, 1.4) + circ([18, 8], 5, EQL) + circ([182, 8], 5, EQL);
     }
     return s;
@@ -97,7 +102,8 @@
     s += line([0, 141], [200, 141], EQL, 2);
     s += `<path d="M86 48 L114 48 L108 94 L92 94 Z" fill="${pose.hi === 'to' ? accent : INK}" stroke="${pose.hi === 'to' ? accent : INK}" stroke-width="6" stroke-linejoin="round"/>`;
     s += circ([100, 28], 9.5, INK) + line([100, 36], [100, 46], INK, 6);
-    s += line([94, 94], [92 - lg, 140 - lg * .2], INK, 7) + line([106, 94], [108 + lg, 140 - lg * .2], INK, 7);
+    if (pose.seat) { s += `<rect x="70" y="92" width="60" height="8" rx="4" fill="${EQL}"/>`; const lc = pose.hi === 'th' ? accent : INK; s += line([94, 96], [86 - lg * 1.6, 116], lc, 8) + line([86 - lg * 1.6, 116], [86 - lg * 1.6, 140], INK, 6) + line([106, 96], [114 + lg * 1.6, 116], lc, 8) + line([114 + lg * 1.6, 116], [114 + lg * 1.6, 140], INK, 6); }
+    else s += line([94, 94], [92 - lg, 140 - lg * .2], INK, 7) + line([106, 94], [108 + lg, 140 - lg * .2], INK, 7);
     s += line(sL, L1.e, col, 6) + line(L1.e, L1.w, INK, 5.5) + line(sR, R1.e, col, 6) + line(R1.e, R1.w, INK, 5.5);
     if (pose.eq.includes('db')) s += `<rect x="${f(L1.w[0] - 3.5)}" y="${f(L1.w[1] - 7)}" width="7" height="14" rx="2.5" fill="${EQ}"/><rect x="${f(R1.w[0] - 3.5)}" y="${f(R1.w[1] - 7)}" width="7" height="14" rx="2.5" fill="${EQ}"/>`;
     if (pose.eq.includes('cableX')) s = equip(['cableX'], { WL: L1.w, WR: R1.w }, pose, 0, accent) + s;
