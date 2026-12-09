@@ -10,8 +10,8 @@ const store = (() => {
   let d = null; try { d = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
   d = d || {};
   d.settings = Object.assign({ accent: '#E2412B', rest: 90, rientro: true, sgarri: DEF_SGARRI.slice() }, d.settings || {});
-  if (d.settings.injury === undefined) d.settings.injury = true;
-  d.history = d.history || []; d.last = d.last || {}; d.paused = d.paused || {}; d.sgarriLog = d.sgarriLog || [];
+  d.history = d.history || [];
+  if (d.settings.injury === undefined) d.settings.injury = d.history.length > 0; d.last = d.last || {}; d.paused = d.paused || {}; d.sgarriLog = d.sgarriLog || [];
   return d;
 })();
 function save() { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { toastMsg('Memoria piena: foto non salvata'); store.photo = null; try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (x) {} } }
